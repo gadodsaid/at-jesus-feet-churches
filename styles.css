@@ -153,3 +153,5 @@ html[data-theme="dark"] .appUpdate-error{color:#ffb4ab!important}
 .restoreSummary,.restoreReport{border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0;background:var(--bg)}
 .restoreReport .sub{margin:4px 0}
 .editChurchForm{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}
+.securityStatement{text-align:center}
+.securityStatement p{margin:6px 0 0}
