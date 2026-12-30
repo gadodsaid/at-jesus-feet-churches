@@ -8,6 +8,199 @@ const APP_VERSION=1; // بصمة الإصدار الظاهرة: تزداد وا�
 const APP_MARK='نحو خدمة أفضل · فكرة Samuel Samaan';
 function versionStamp(){return 'الإصدار '+String(APP_VERSION).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d])+' · '+APP_MARK}
 function versionFooterHTML(){return `<footer class="versionFooter">${versionStamp()}<br>طلب التطبيق يتم من الأخ صموئيل سمعان</footer>`}
+
+/* ---------- تحديث التطبيق إلى أحدث إصدار ---------- */
+const APP_BUILD=4; // رقم البناء الداخلي: يجب أن يطابق ?v= في index.html ونسخة عامل الخدمة، ويُرفع مع كل نشر
+const APP_UPDATE_PENDING_KEY='at-jesus-feet-churches-pending-update';
+let appUpdateState={phase:'idle',message:'اضغط الزر للتحقق من وجود تحديث جديد.',remoteBuild:null,remoteStamp:'',checkedAt:null,justUpdated:false};
+let appUpdatePromise=null;
+let appUpdateRegistration=null;
+let appUpdateReloading=false;
+function appUpdateButtonLabel(){
+ if(appUpdateState.phase==='checking')return 'جارٍ التحقق…';
+ if(appUpdateState.phase==='updating')return 'جارٍ التحديث…';
+ if(appUpdateState.phase==='available')return 'تحديث النسخة الآن';
+ if(appUpdateState.phase==='error')return 'إعادة محاولة التحديث';
+ return 'التحقق من التحديث';
+}
+function appUpdatePanelHTML(){
+ const busy=appUpdateState.phase==='checking'||appUpdateState.phase==='updating';
+ const checked=appUpdateState.checkedAt?`<span class="appUpdateChecked">آخر فحص: ${esc(appUpdateState.checkedAt)}</span>`:'';
+ return `<section class="appUpdatePanel" aria-label="تحديث التطبيق">
+  <div class="appUpdateText"><b>تحديث التطبيق</b>
+  <span>النسخة الحالية: ${versionStamp()}</span>
+  <span class="appUpdateStatus appUpdate-${appUpdateState.phase}" role="status" aria-live="polite">${esc(appUpdateState.message)}</span>${checked}</div>
+  <button class="primary appUpdateBtn" id="appUpdateBtn" ${busy?'disabled':''}>${appUpdateButtonLabel()}</button>
+ </section>`;
+}
+function setAppUpdateState(patch){
+ appUpdateState=Object.assign({},appUpdateState,patch);
+ if(typeof render==='function'&&document.getElementById('app'))render(true);
+}
+function bindAppUpdate(){
+ const btn=document.getElementById('appUpdateBtn');
+ if(!btn)return;
+ btn.onclick=()=>{
+  if(appUpdateState.phase==='available')applyAppUpdate();
+  else checkForAppUpdate(true);
+ };
+}
+function cleanAppUpdateUrl(){
+ try{
+  const url=new URL(location.href);
+  if(url.searchParams.has('appUpdated')){
+   url.searchParams.delete('appUpdated');
+   history.replaceState(null,'',url.pathname+(url.search?url.search:'')+url.hash);
+  }
+ }catch(e){}
+}
+function restoreAppUpdateMarker(){
+ cleanAppUpdateUrl();
+ try{
+  const raw=sessionStorage.getItem(APP_UPDATE_PENDING_KEY);
+  if(!raw)return;
+  sessionStorage.removeItem(APP_UPDATE_PENDING_KEY);
+  const pending=JSON.parse(raw);
+  if(pending&&Number(pending.targetBuild)>0&&APP_BUILD>=Number(pending.targetBuild)){
+   appUpdateState={phase:'updated',message:'تم تحديث النسخة إلى آخر إصدار ✓',remoteBuild:APP_BUILD,remoteStamp:versionStamp(),checkedAt:null,justUpdated:true};
+  }else if(pending&&Number(pending.targetBuild)>APP_BUILD){
+   appUpdateState={phase:'available',message:'لم يكتمل التحديث بعد. اضغط «تحديث النسخة الآن» لإكماله.',remoteBuild:Number(pending.targetBuild),remoteStamp:'',checkedAt:null,justUpdated:false};
+  }
+ }catch(e){}
+}
+restoreAppUpdateMarker();
+async function fetchLatestAppBuild(){
+ const indexUrl=new URL('index.html',location.href);
+ indexUrl.searchParams.set('app-update-check',String(Date.now()));
+ const res=await fetch(indexUrl.href,{cache:'no-store',credentials:'same-origin',headers:{'Cache-Control':'no-cache'}});
+ if(!res.ok)throw new Error('رد الخادم '+res.status);
+ const html=await res.text();
+ const match=html.match(/app\.js\?v=(\d+)/);
+ if(!match)throw new Error('لم يظهر رقم بناء النسخة المنشورة');
+ const build=parseInt(match[1],10);
+ let stamp='';
+ if(build>APP_BUILD){
+  try{
+   const appUrl=new URL('app.js',location.href);
+   appUrl.searchParams.set('v',String(build));
+   appUrl.searchParams.set('app-update-check',String(Date.now()));
+   const appRes=await fetch(appUrl.href,{cache:'no-store',credentials:'same-origin',headers:{'Cache-Control':'no-cache'}});
+   if(appRes.ok){
+    const js=await appRes.text();
+    const versionMatch=js.match(/const APP_VERSION\s*=\s*(\d+)/);
+    const markMatch=js.match(/const APP_MARK\s*=\s*'([^']+)'/);
+    if(versionMatch)stamp='الإصدار '+String(versionMatch[1]).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d])+(markMatch?' · '+markMatch[1]:'');
+   }
+  }catch(e){}
+ }
+ return {build:build,stamp:stamp};
+}
+async function getAppUpdateRegistration(){
+ if(!('serviceWorker' in navigator))return null;
+ if(appUpdateRegistration)return appUpdateRegistration;
+ const reg=await navigator.serviceWorker.register('OneSignalSDKWorker.js',{scope:'./',updateViaCache:'none'});
+ appUpdateRegistration=reg;
+ reg.addEventListener('updatefound',()=>{
+  const worker=reg.installing;
+  if(!worker)return;
+  worker.addEventListener('statechange',()=>{
+   if(worker.state==='installed'&&navigator.serviceWorker.controller&&appUpdateState.phase!=='updating'){
+    setAppUpdateState({phase:'available',message:'يوجد تحديث جديد جاهز. اضغط «تحديث النسخة الآن» لتطبيقه.'});
+   }
+  });
+ });
+ return reg;
+}
+function appUpdateCheckedTime(){
+ try{return new Date().toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'})}catch(e){return ''}
+}
+async function checkForAppUpdate(manual){
+ if(appUpdatePromise)return appUpdatePromise;
+ appUpdatePromise=(async()=>{
+  setAppUpdateState({phase:'checking',message:appUpdateState.justUpdated?'تم تحديث النسخة إلى آخر إصدار ✓ — جارٍ التأكد أنه لا يوجد أحدث منه…':'جارٍ التحقق من آخر إصدار…'});
+  try{
+   const latest=await fetchLatestAppBuild();
+   let reg=null;
+   try{reg=await getAppUpdateRegistration();if(reg)await reg.update()}catch(e){}
+   const checkedAt=appUpdateCheckedTime();
+   if(latest.build>APP_BUILD||(reg&&reg.waiting)){
+    setAppUpdateState({phase:'available',remoteBuild:latest.build,remoteStamp:latest.stamp,checkedAt:checkedAt,justUpdated:false,
+     message:latest.stamp?'يوجد تحديث جديد: '+latest.stamp+'. اضغط «تحديث النسخة الآن» لتطبيقه.':'يوجد تحديث جديد جاهز. اضغط «تحديث النسخة الآن» لتطبيقه.'});
+   }else if(appUpdateState.justUpdated){
+    setAppUpdateState({phase:'updated',remoteBuild:latest.build,remoteStamp:versionStamp(),checkedAt:checkedAt,message:'تم تحديث النسخة إلى آخر إصدار ✓'});
+   }else{
+    setAppUpdateState({phase:'latest',remoteBuild:latest.build,remoteStamp:versionStamp(),checkedAt:checkedAt,message:'النسخة محدثة إلى آخر إصدار ✓'});
+   }
+  }catch(e){
+   const reason=(e&&e.message)?e.message:String(e);
+   setAppUpdateState({phase:'error',checkedAt:appUpdateCheckedTime(),message:'تعذّر التحقق من التحديث الآن. تحقق من الاتصال واضغط الزر للمحاولة مجددًا. ('+reason+')'});
+  }
+ })().finally(()=>{appUpdatePromise=null});
+ return appUpdatePromise;
+}
+function waitForAppWorker(reg,timeoutMs){
+ return new Promise(resolve=>{
+  if(!reg){resolve(false);return}
+  let done=false;
+  const finish=value=>{if(!done){done=true;resolve(value)}};
+  const timer=setTimeout(()=>finish(false),timeoutMs||8000);
+  const finishAndClear=value=>{clearTimeout(timer);finish(value)};
+  const watch=worker=>{
+   if(!worker)return false;
+   if(worker.state==='activated'){finishAndClear(true);return true}
+   worker.addEventListener('statechange',()=>{
+    if(worker.state==='activated')finishAndClear(true);
+    else if(worker.state==='installed'&&reg.waiting)reg.waiting.postMessage({type:'SKIP_WAITING'});
+    else if(worker.state==='redundant')finishAndClear(false);
+   });
+   return true;
+  };
+  if(reg.waiting){
+   reg.waiting.postMessage({type:'SKIP_WAITING'});
+   watch(reg.waiting);
+  }else if(reg.installing){
+   watch(reg.installing);
+  }else{
+   finishAndClear(true);
+  }
+  if('serviceWorker' in navigator){
+   navigator.serviceWorker.addEventListener('controllerchange',()=>finishAndClear(true),{once:true});
+  }
+ });
+}
+async function applyAppUpdate(){
+ if(appUpdateState.phase==='checking'||appUpdateState.phase==='updating')return;
+ setAppUpdateState({phase:'updating',message:'جارٍ تنزيل التحديث وتطبيقه… لا تغلق التطبيق.'});
+ try{
+  const latest=await fetchLatestAppBuild();
+  let reg=null;
+  try{reg=await getAppUpdateRegistration()}catch(e){}
+  if(latest.build<=APP_BUILD&&!(reg&&(reg.waiting||reg.installing))){
+   setAppUpdateState({phase:'latest',remoteBuild:latest.build,remoteStamp:versionStamp(),checkedAt:appUpdateCheckedTime(),message:'النسخة محدثة إلى آخر إصدار ✓'});
+   return;
+  }
+  try{
+   if(reg){await reg.update();await waitForAppWorker(reg,8000)}
+  }catch(e){/* إعادة التحميل برابط جديد قد تجلب النسخة المنشورة حتى لو تأخر عامل الخدمة */}
+  try{sessionStorage.setItem(APP_UPDATE_PENDING_KEY,JSON.stringify({targetBuild:Math.max(latest.build,APP_BUILD),at:Date.now()}))}catch(e){}
+  appUpdateReloading=true;
+  const url=new URL(location.href);
+  url.searchParams.set('appUpdated',String(Date.now()));
+  location.replace(url.href);
+ }catch(e){
+  const reason=(e&&e.message)?e.message:String(e);
+  setAppUpdateState({phase:'error',checkedAt:appUpdateCheckedTime(),message:'تعذّر تطبيق التحديث الآن. تحقق من الاتصال واضغط الزر للمحاولة مجددًا. ('+reason+')'});
+ }
+}
+function initAppUpdate(){
+ if('serviceWorker' in navigator){
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+   if(appUpdateReloading)return;
+   if(appUpdateState.phase!=='updating'&&appUpdateState.phase!=='checking')checkForAppUpdate(false);
+  });
+ }
+ checkForAppUpdate(false);
+}
 /* المظهر: فاتح/غامق ولوحات ألوان، يُحفظ على الجهاز فقط */
 const PALETTES={navy:'كحلي وذهبي',olive:'زيتوني',burgundy:'عنابي',teal:'فيروزي',plum:'بنفسجي',slate:'رمادي أزرق',blackgold:'نور المذبح · أسود وذهبي',burgundywhite:'كرمة العهد · خمري وأبيض'};
 function loadTheme(){try{const t=JSON.parse(localStorage.getItem(THEME_KEY)||'null');if(t&&(t.mode==='light'||t.mode==='dark')&&PALETTES[t.palette])return t}catch(e){}return {mode:'light',palette:'navy'}}
@@ -841,14 +1034,14 @@ function render(preserve){
  if(founderSession&&!m){
   top.innerHTML=`<div class="brand">${logoHTML(76,'headerLogo')}<div><div class="title">عند قدمي يسوع</div><div class="sub">المؤسس: الأخ ${FOUNDER_NAME}</div><div class="versionStamp">${versionStamp()}</div></div></div>`;
   navEl.innerHTML='';
-  app.innerHTML=founderHTML()+versionFooterHTML();
-  bindFounder();restoreInputs(savedInputs);return;
+  app.innerHTML=appUpdatePanelHTML()+founderHTML()+versionFooterHTML();
+  bindFounder();bindAppUpdate();restoreInputs(savedInputs);return;
  }
  if(!m){
   if(db.session){db.session=null;persist()}
   top.innerHTML='';navEl.innerHTML='';
-  app.innerHTML=(!authGate?gateHTML():authGate==='founder'?(registry&&registry.founder?loginHTML('founder'):setupHTML()):loginHTML(authGate))+versionFooterHTML();
-  bindAuth();restoreInputs(savedInputs);return;
+  app.innerHTML=(!authGate?gateHTML():authGate==='founder'?(registry&&registry.founder?loginHTML('founder'):setupHTML()):loginHTML(authGate))+appUpdatePanelHTML()+versionFooterHTML();
+  bindAuth();bindAppUpdate();restoreInputs(savedInputs);return;
  }
  const cur=stack[stack.length-1];
  top.innerHTML=`<div class="brand">${logoHTML(76,'headerLogo')}<div><div class="title">عند قدمي يسوع</div><div class="sub">${esc(churchName())}${churchPlace()?' — '+esc(churchPlace()):''}</div><div class="versionStamp">${versionStamp()}</div></div></div><div class="who"><div>${esc(m.name)}</div><span class="badge">${isPastor()?'الراعي':'عضو'}</span></div>`;
@@ -870,7 +1063,7 @@ function render(preserve){
  else if(cur.screen==='contact')html=isPastor()?contactHTML():homeHTML();
  else if(cur.screen==='settings')html=settingsHTML();
  else html=homeHTML();
- app.innerHTML=pushBannerHTML()+html+versionFooterHTML();bind(cur);bindPushButtons();restoreInputs(savedInputs);
+ app.innerHTML=pushBannerHTML()+html+versionFooterHTML();bind(cur);bindPushButtons();bindAppUpdate();restoreInputs(savedInputs);
 }
 function backBtn(){return stack.length>1?`<button class="back" id="backBtn">→ رجوع</button>`:''}
 function authHeaderHTML(){return `${logoHTML(170,'authLogo')}<h1>عند قدمي يسوع</h1><p class="sub">${esc(churchName())}${churchPlace()?' — '+esc(churchPlace()):''}</p><p class="versionStamp authVersion">${versionStamp()}</p><p class="note">طلب التطبيق يتم من الأخ صموئيل سمعان</p>`}
@@ -1108,7 +1301,7 @@ function bindAuth(){
 }
 function homeHTML(){
  const m=me();
- return `<h2>خدمات الكنيسة</h2>${!isPastor()?`<p class="note">خدماتك: ${m.services.length?m.services.map(esc).join('، '):'لا خدمة معيّنة بعد'}</p>`:''}
+ return `${appUpdatePanelHTML()}<h2>خدمات الكنيسة</h2>${!isPastor()?`<p class="note">خدماتك: ${m.services.length?m.services.map(esc).join('، '):'لا خدمة معيّنة بعد'}</p>`:''}
  ${isPastor()?`<div class="card"><h3>إضافة خدمة جديدة</h3>
  <label>اسم الخدمة<input id="newServiceName" maxlength="60" placeholder="مثال: خدمة الزيارات"></label>
  <button class="primary" id="addServiceBtn">إضافة الخدمة</button></div>`:''}
@@ -1754,6 +1947,7 @@ async function heartbeat(){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){syncFromRemote();heartbeat()}});
 window.addEventListener('online',()=>{syncFromRemote()});
 render();
+initAppUpdate();
 initOneSignalWithRetry(2).then(async OS=>{if(OS){refreshPushState(OS);if(pushState==='subscribed'&&me())await tagPushSubscription()}render(true)});
 if(churchCtx&&churchCtx.churchName)applyChurchIdentity(churchCtx);
 loadRegistry().then(()=>{resolveLinkChurch();if(!me()&&!founderSession)render(true)});

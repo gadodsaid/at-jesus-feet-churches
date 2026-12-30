@@ -127,3 +127,18 @@ input,select,textarea{background:var(--input);color:var(--ink);border-color:var(
 .gateMember{background:var(--accent-gradient);color:var(--accent-ink);box-shadow:var(--accent-shadow)}
 .versionStamp{color:var(--accent)}
 input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+
+/* لوحة تحديث التطبيق على الشاشة الرئيسية */
+.appUpdatePanel{background:var(--card-gradient);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:10px 0;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;color:var(--ink)}
+.appUpdateText{display:flex;flex-direction:column;gap:3px;min-width:min(100%,280px);flex:1}
+.appUpdateText b{font-size:19px}.appUpdateText span{color:var(--muted);font-size:15px}
+.appUpdateStatus{font-weight:800;color:var(--ink)!important}
+.appUpdate-latest,.appUpdate-updated{color:#1e7a46!important}
+html[data-theme="dark"] .appUpdate-latest,html[data-theme="dark"] .appUpdate-updated{color:#7ee2a8!important}
+.appUpdate-available{color:var(--link)!important}
+.appUpdate-error{color:#b3261e!important}
+html[data-theme="dark"] .appUpdate-error{color:#ffb4ab!important}
+.appUpdateChecked{font-size:13px!important}
+.appUpdateBtn{width:auto;margin:0;min-width:170px}
+@media(max-width:560px){.appUpdateBtn{width:100%}}
+
