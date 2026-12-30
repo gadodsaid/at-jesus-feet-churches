@@ -145,3 +145,11 @@ html[data-theme="dark"] .appUpdate-error{color:#ffb4ab!important}
 .keyWarning b{color:var(--danger,#b3261e)}
 .pushSteps{display:block;margin-top:6px;font-size:15px;line-height:1.7}
 .auth .versionStamp{color:var(--link)}
+
+/* عزل المؤسس والنسخة الاحتياطية الكاملة (بناء 10) */
+.isolationNotice{border:2px solid var(--accent)}
+.backupCard textarea,.isolationNotice textarea{width:100%}
+#pendingInviteText{width:100%;direction:rtl;text-align:right}
+.restoreSummary,.restoreReport{border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0;background:var(--bg)}
+.restoreReport .sub{margin:4px 0}
+.editChurchForm{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}
