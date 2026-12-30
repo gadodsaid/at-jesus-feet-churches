@@ -141,4 +141,6 @@ html[data-theme="dark"] .appUpdate-error{color:#ffb4ab!important}
 .appUpdateChecked{font-size:13px!important}
 .appUpdateBtn{width:auto;margin:0;min-width:170px}
 @media(max-width:560px){.appUpdateBtn{width:100%}}
-
+.keyWarning{border:2px solid var(--danger,#b3261e);background:var(--highlight,#fff3cd)}
+.keyWarning b{color:var(--danger,#b3261e)}
+.pushSteps{display:block;margin-top:6px;font-size:15px;line-height:1.7}
